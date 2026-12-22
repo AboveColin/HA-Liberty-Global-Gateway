@@ -53,6 +53,6 @@ def known_device(hass: HomeAssistant, mac: str) -> dr.DeviceEntry:
 
 async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     """Run one coordinator poll and let the entities write their state."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    coordinator = entry.runtime_data["coordinator"]
     await coordinator.async_refresh()
     await hass.async_block_till_done()

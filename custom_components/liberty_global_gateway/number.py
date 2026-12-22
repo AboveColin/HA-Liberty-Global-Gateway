@@ -14,7 +14,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from liberty_global_gateway.exceptions import GatewayError
 
 from . import GatewayDataUpdateCoordinator
-from .const import DOMAIN
 from .entity import GatewayEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -26,9 +25,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the LED brightness number from a config entry."""
-    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ]["coordinator"]
+    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
+        "coordinator"
+    ]
     async_add_entities([GatewayLedBrightness(coordinator, config_entry.entry_id)])
 
 

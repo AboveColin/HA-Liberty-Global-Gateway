@@ -69,6 +69,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         client: LibertyGatewayClient,
         track_clients: bool = DEFAULT_TRACK_CLIENTS,
     ) -> None:
@@ -79,6 +80,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             name=DOMAIN,
             update_interval=SCAN_INTERVAL,
         )
+        self.config_entry = config_entry
         self.client = client
         # With client tracking off, /network/hosts is never requested.
         self.track_clients = track_clients
@@ -89,6 +91,12 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         self._stale_cycles = 0
         self._stale_host_cycles = 0
         self._boot_time: datetime | None = None
+        # MACs the gateway reported on the previous successful poll. Starts
+        # empty so the first refresh never removes a device that disappeared
+        # while Home Assistant was stopped; that case is handled by comparing
+        # with the device registry on the first poll.
+        self._previous_host_macs: set[str] = set()
+        self._hosts_initialized = False
         # Operator branding (skin + product name). Static for the life of a
         # firmware, so it is read once and reused for the device registry name.
         self.localization = None
@@ -210,6 +218,10 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Error communicating with the gateway: {err}") from err
 
         self._stale_cycles = 0
+        if hosts_available:
+            # Drop client devices the gateway no longer reports so the device
+            # registry does not keep orphaned clients around forever.
+            self._async_remove_stale_client_devices(hosts)
         return {
             "system": system,
             "modem_mode": modem_mode,
@@ -584,6 +596,71 @@ def _async_remove_client_tracking(hass: HomeAssistant, entry: ConfigEntry) -> No
                 device.id, remove_config_entry_id=entry.entry_id
             )
 
+    def _async_remove_stale_client_devices(self, hosts: list) -> None:
+        """Remove client devices the gateway no longer reports.
+
+        Compares the hosts from this poll with the hosts from the previous
+        successful poll and removes the devices for the MACs that disappeared.
+        On the first poll (or after a restart, when the coordinator is new)
+        the client devices registered in the device registry are compared with
+        the current host table, so clients that vanished while Home Assistant
+        was stopped are cleaned up too.
+        """
+        current_macs = {
+            format_mac(host.mac_address)
+            for host in hosts
+            if host.mac_address
+        }
+        if self._hosts_initialized:
+            gone = self._previous_host_macs - current_macs
+        else:
+            dev_reg = dr.async_get(self.hass)
+            registered = {
+                identifier[1]
+                for device in dr.async_entries_for_config_entry(
+                    dev_reg, self.config_entry.entry_id
+                )
+                if (DOMAIN, self.config_entry.entry_id)
+                not in device.identifiers
+                for identifier in device.identifiers
+                if identifier[0] == DOMAIN
+            }
+            gone = registered - current_macs
+            self._hosts_initialized = True
+        if not gone:
+            self._previous_host_macs = current_macs
+            return
+        self._async_remove_devices_by_mac(gone)
+        self._previous_host_macs = current_macs
+
+    def _async_remove_devices_by_mac(self, macs: set[str]) -> None:
+        """Remove the client devices for ``macs`` if they belong to this entry.
+
+        A device solely owned by this entry is removed entirely. A device
+        shared with another integration only has this entry's reference dropped
+        so the other integration's entities are not disturbed.
+        """
+        dev_reg = dr.async_get(self.hass)
+        ent_reg = er.async_get(self.hass)
+        for mac in macs:
+            device = dev_reg.async_get_device_by_identifier(
+                (DOMAIN, mac), self.config_entry.entry_id
+            )
+            if device is None:
+                continue
+            if (DOMAIN, self.config_entry.entry_id) in device.identifiers:
+                # The gateway device itself must never be removed here.
+                continue
+            for entity_entry in er.async_entries_for_device(ent_reg, device.id):
+                if entity_entry.config_entry_id == self.config_entry.entry_id:
+                    ent_reg.async_remove(entity_entry.entity_id)
+            if getattr(device, "config_entry_id", None) is not None:
+                dev_reg.async_remove_device(device.id)
+            else:
+                dev_reg.async_update_device(
+                    device.id, remove_config_entry_id=self.config_entry.entry_id
+                )
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Liberty Global cable gateway from a config entry."""
@@ -600,7 +677,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         session=session,
     )
 
-    coordinator = GatewayDataUpdateCoordinator(hass, client, track_clients)
+    coordinator = GatewayDataUpdateCoordinator(hass, entry, client, track_clients)
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryAuthFailed:
@@ -609,8 +686,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady(str(err)) from err
 
     platforms = _platforms(entry)
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {
+    entry.runtime_data = {
         "client": client,
         "coordinator": coordinator,
         # Unload must undo exactly what was set up. The options may already
@@ -629,18 +705,17 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     The listener also fires for other entry updates, such as the new password
     of a re-authentication, which reloads the entry by itself.
     """
-    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    coordinator = entry.runtime_data["coordinator"]
     if coordinator.track_clients != _track_clients(entry):
         await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    platforms = hass.data[DOMAIN][entry.entry_id]["platforms"]
+    platforms = entry.runtime_data["platforms"]
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, platforms):
-        domain_data = hass.data[DOMAIN].pop(entry.entry_id, None)
-        if domain_data:
-            await domain_data["client"].close()
+        await entry.runtime_data["client"].close()
+        entry.runtime_data = None
     return unload_ok
 
 

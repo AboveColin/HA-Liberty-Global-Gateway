@@ -474,3 +474,45 @@ async def test_remove_unknown_device_is_refused(
         hass, config_entry, "does-not-exist"
     )
     assert result is False
+
+
+async def test_stale_client_device_is_removed_when_it_disappears(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """A client that leaves the gateway table is removed from the registry."""
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+    assert dev_reg.async_get(client_device_id) is not None
+    assert ent_reg.async_get(tracker.entity_id) is not None
+
+    # The client is gone on the next poll.
+    mock_client.get_hosts.return_value = []
+    await refresh(hass, config_entry)
+
+    assert dev_reg.async_get(client_device_id) is None
+    assert ent_reg.async_get(tracker.entity_id) is None
+
+
+async def test_stale_client_removal_leaves_present_clients_alone(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """A client that is still in the gateway table keeps its device."""
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+
+    # Another poll with the same client: nothing is removed.
+    await refresh(hass, config_entry)
+
+    assert dev_reg.async_get(client_device_id) is not None
+    assert hass.states.get(tracker.entity_id) is not None

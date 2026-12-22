@@ -33,9 +33,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up device trackers, adding new ones as hosts appear."""
-    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ]["coordinator"]
+    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
+        "coordinator"
+    ]
     tracked: set[str] = set()
 
     @callback
