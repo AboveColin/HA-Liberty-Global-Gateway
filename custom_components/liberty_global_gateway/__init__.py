@@ -642,3 +642,31 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if domain_data:
             await domain_data["client"].close()
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, config_entry: ConfigEntry, device_id: str
+) -> bool:
+    """Remove a config entry from a device.
+
+    Allows users to delete orphaned client devices from Settings → Devices
+    when a tracked device is no longer present in the gateway's DHCP table.
+    The gateway device itself cannot be removed this way.
+    """
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get(device_id)
+    if device is None:
+        return False
+
+    # Never remove the gateway device itself.
+    if (DOMAIN, config_entry.entry_id) in device.identifiers:
+        return False
+
+    # Remove our entity registry entries for entities on this device so
+    # Home Assistant can remove the device without leftover entities.
+    ent_reg = er.async_get(hass)
+    for entity_entry in er.async_entries_for_device(ent_reg, device_id):
+        if entity_entry.config_entry_id == config_entry.entry_id:
+            ent_reg.async_remove(entity_entry.entity_id)
+
+    return True

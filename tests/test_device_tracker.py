@@ -9,6 +9,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.liberty_global_gateway import (
+    async_remove_config_entry_device,
+)
 from custom_components.liberty_global_gateway.const import DOMAIN
 
 from .conftest import make_host
@@ -411,3 +414,63 @@ async def test_a_refused_setting_does_not_drop_the_others(
     assert tracker.labels == {"family"}
     assert tracker.icon is None
     assert "Could not copy icon 'mdi:bad'" in caplog.text
+
+
+async def test_remove_client_device(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """A stale client device can be removed from the UI via the registry callback."""
+    known_device(hass, MAC)
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+    assert dev_reg.async_get(client_device_id) is not None
+    assert ent_reg.async_get(tracker.entity_id) is not None
+
+    # The integration approves removing the client device and removes its
+    # entity registry entries so Home Assistant core can remove the device.
+    result = await async_remove_config_entry_device(
+        hass, config_entry, client_device_id
+    )
+    assert result is True
+    assert ent_reg.async_get(tracker.entity_id) is None
+
+    dev_reg.async_remove_device(client_device_id)
+    assert dev_reg.async_get(client_device_id) is None
+
+
+async def test_remove_gateway_device_is_refused(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """The gateway device itself cannot be removed via the callback."""
+    await setup_entry(hass, config_entry)
+
+    dev_reg = dr.async_get(hass)
+    (gateway,) = [
+        d
+        for d in dr.async_entries_for_config_entry(dev_reg, config_entry.entry_id)
+        if (DOMAIN, config_entry.entry_id) in d.identifiers
+    ]
+
+    result = await async_remove_config_entry_device(
+        hass, config_entry, gateway.id
+    )
+    assert result is False
+    assert dev_reg.async_get(gateway.id) is not None
+
+
+async def test_remove_unknown_device_is_refused(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """Removing a device that does not exist returns False."""
+    await setup_entry(hass, config_entry)
+
+    result = await async_remove_config_entry_device(
+        hass, config_entry, "does-not-exist"
+    )
+    assert result is False

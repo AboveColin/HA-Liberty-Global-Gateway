@@ -15,7 +15,11 @@ from __future__ import annotations
 from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.device_registry import (
+    CONNECTION_NETWORK_MAC,
+    DeviceInfo,
+    format_mac,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -121,6 +125,19 @@ class GatewayDeviceTracker(
     def mac_address(self) -> str:
         """Return the device's MAC address."""
         return self._mac
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device info for the tracked device.
+
+        Links the tracker to a device registry entry keyed by the MAC address,
+        so orphaned client devices can be removed from Settings → Devices via
+        ``async_remove_config_entry_device``.
+        """
+        return DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, self._mac)},
+            identifiers={(DOMAIN, self._mac)},
+        )
 
     @property
     def hostname(self) -> str | None:
