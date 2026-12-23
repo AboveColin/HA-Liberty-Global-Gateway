@@ -328,6 +328,94 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("optional gateway read failed: %s", err)
             return default
 
+    def _async_remove_stale_client_devices(self, hosts: list) -> None:
+        """Remove client devices the gateway no longer reports.
+
+        Compares the hosts from this poll with the hosts from the previous
+        successful poll and removes the devices for the MACs that disappeared.
+        On the first poll (or after a restart, when the coordinator is new)
+        the client devices registered in the device registry are compared with
+        the current host table, so clients that vanished while Home Assistant
+        was stopped are cleaned up too.
+        """
+        current_macs = {
+            format_mac(host.mac_address)
+            for host in hosts
+            if host.mac_address
+        }
+        if self._hosts_initialized:
+            gone = self._previous_host_macs - current_macs
+        else:
+            dev_reg = dr.async_get(self.hass)
+            registered = {
+                identifier[1]
+                for device in dr.async_entries_for_config_entry(
+                    dev_reg, self.config_entry.entry_id
+                )
+                if (DOMAIN, self.config_entry.entry_id)
+                not in device.identifiers
+                for identifier in device.identifiers
+                if identifier[0] == DOMAIN
+            }
+            gone = registered - current_macs
+            self._hosts_initialized = True
+        if not gone:
+            self._previous_host_macs = current_macs
+            return
+        self._async_remove_devices_by_mac(gone)
+        self._previous_host_macs = current_macs
+
+    def _async_remove_devices_by_mac(self, macs: set[str]) -> None:
+        """Remove the client devices for ``macs`` if they belong to this entry.
+
+        A device solely owned by this entry is removed entirely. A device
+        shared with another integration only has this entry's reference dropped
+        so the other integration's entities are not disturbed.
+        """
+        dev_reg = dr.async_get(self.hass)
+        ent_reg = er.async_get(self.hass)
+        for mac in macs:
+            device = dev_reg.async_get_device_by_identifier(
+                (DOMAIN, mac), self.config_entry.entry_id
+            )
+            if device is None:
+                _LOGGER.debug("No device found for MAC %s", mac)
+                continue
+            if (DOMAIN, self.config_entry.entry_id) in device.identifiers:
+                # The gateway device itself must never be removed here.
+                _LOGGER.debug(
+                    "Skipping removal of gateway device %s", device.id
+                )
+                continue
+            removed_entities: list[str] = []
+            for entity_entry in er.async_entries_for_device(ent_reg, device.id):
+                if entity_entry.config_entry_id == self.config_entry.entry_id:
+                    ent_reg.async_remove(entity_entry.entity_id)
+                    removed_entities.append(entity_entry.entity_id)
+            if removed_entities:
+                _LOGGER.debug(
+                    "Removed entity registry entries %s for device %s (MAC %s)",
+                    removed_entities,
+                    device.id,
+                    mac,
+                )
+            if getattr(device, "config_entry_id", None) is not None:
+                dev_reg.async_remove_device(device.id)
+                _LOGGER.debug(
+                    "Removed device %s (MAC %s) owned by config entry",
+                    device.id,
+                    mac,
+                )
+            else:
+                dev_reg.async_update_device(
+                    device.id, remove_config_entry_id=self.config_entry.entry_id
+                )
+                _LOGGER.debug(
+                    "Updated device %s (MAC %s) - removed config entry reference",
+                    device.id,
+                    mac,
+                )
+
 
 def _is_sc_qam(channel) -> bool:
     """Return True for SC-QAM downstream channels (not OFDM)."""
@@ -596,70 +684,7 @@ def _async_remove_client_tracking(hass: HomeAssistant, entry: ConfigEntry) -> No
                 device.id, remove_config_entry_id=entry.entry_id
             )
 
-    def _async_remove_stale_client_devices(self, hosts: list) -> None:
-        """Remove client devices the gateway no longer reports.
 
-        Compares the hosts from this poll with the hosts from the previous
-        successful poll and removes the devices for the MACs that disappeared.
-        On the first poll (or after a restart, when the coordinator is new)
-        the client devices registered in the device registry are compared with
-        the current host table, so clients that vanished while Home Assistant
-        was stopped are cleaned up too.
-        """
-        current_macs = {
-            format_mac(host.mac_address)
-            for host in hosts
-            if host.mac_address
-        }
-        if self._hosts_initialized:
-            gone = self._previous_host_macs - current_macs
-        else:
-            dev_reg = dr.async_get(self.hass)
-            registered = {
-                identifier[1]
-                for device in dr.async_entries_for_config_entry(
-                    dev_reg, self.config_entry.entry_id
-                )
-                if (DOMAIN, self.config_entry.entry_id)
-                not in device.identifiers
-                for identifier in device.identifiers
-                if identifier[0] == DOMAIN
-            }
-            gone = registered - current_macs
-            self._hosts_initialized = True
-        if not gone:
-            self._previous_host_macs = current_macs
-            return
-        self._async_remove_devices_by_mac(gone)
-        self._previous_host_macs = current_macs
-
-    def _async_remove_devices_by_mac(self, macs: set[str]) -> None:
-        """Remove the client devices for ``macs`` if they belong to this entry.
-
-        A device solely owned by this entry is removed entirely. A device
-        shared with another integration only has this entry's reference dropped
-        so the other integration's entities are not disturbed.
-        """
-        dev_reg = dr.async_get(self.hass)
-        ent_reg = er.async_get(self.hass)
-        for mac in macs:
-            device = dev_reg.async_get_device_by_identifier(
-                (DOMAIN, mac), self.config_entry.entry_id
-            )
-            if device is None:
-                continue
-            if (DOMAIN, self.config_entry.entry_id) in device.identifiers:
-                # The gateway device itself must never be removed here.
-                continue
-            for entity_entry in er.async_entries_for_device(ent_reg, device.id):
-                if entity_entry.config_entry_id == self.config_entry.entry_id:
-                    ent_reg.async_remove(entity_entry.entity_id)
-            if getattr(device, "config_entry_id", None) is not None:
-                dev_reg.async_remove_device(device.id)
-            else:
-                dev_reg.async_update_device(
-                    device.id, remove_config_entry_id=self.config_entry.entry_id
-                )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -720,28 +745,48 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_config_entry_device(
-    hass: HomeAssistant, config_entry: ConfigEntry, device_id: str
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    device_entry: dr.DeviceEntry,
 ) -> bool:
     """Remove a config entry from a device.
 
     Allows users to delete orphaned client devices from Settings → Devices
     when a tracked device is no longer present in the gateway's DHCP table.
     The gateway device itself cannot be removed this way.
-    """
-    dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get(device_id)
-    if device is None:
-        return False
 
+    Home Assistant core passes the device entry object and has already
+    verified it exists; this hook only approves or rejects the removal and
+    cleans up this integration's entity registry entries.
+    """
     # Never remove the gateway device itself.
-    if (DOMAIN, config_entry.entry_id) in device.identifiers:
+    if (DOMAIN, config_entry.entry_id) in device_entry.identifiers:
+        _LOGGER.info(
+            "Removal of %s refused: this is the gateway device (%s)",
+            device_entry.id,
+            device_entry.identifiers,
+        )
         return False
 
     # Remove our entity registry entries for entities on this device so
     # Home Assistant can remove the device without leftover entities.
     ent_reg = er.async_get(hass)
-    for entity_entry in er.async_entries_for_device(ent_reg, device_id):
+    removed: list[str] = []
+    for entity_entry in er.async_entries_for_device(ent_reg, device_entry.id):
         if entity_entry.config_entry_id == config_entry.entry_id:
             ent_reg.async_remove(entity_entry.entity_id)
+            removed.append(entity_entry.entity_id)
 
+    if removed:
+        _LOGGER.debug(
+            "Removed entity registry entries %s for device %s",
+            removed,
+            device_entry.id,
+        )
+
+    _LOGGER.debug(
+        "Approved removal of device %s (config entry %s)",
+        device_entry.id,
+        config_entry.entry_id,
+    )
     return True

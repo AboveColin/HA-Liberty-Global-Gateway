@@ -15,7 +15,7 @@ from custom_components.liberty_global_gateway import (
 from custom_components.liberty_global_gateway.const import DOMAIN
 
 from .conftest import make_host
-from .helpers import known_device, sensor_state, setup_entry, tracker_entries
+from .helpers import known_device, refresh, sensor_state, setup_entry, tracker_entries
 
 MAC = "aa:bb:cc:dd:ee:01"
 MAC_UPPER = "AA:BB:CC:DD:EE:01"
@@ -434,8 +434,11 @@ async def test_remove_client_device(
 
     # The integration approves removing the client device and removes its
     # entity registry entries so Home Assistant core can remove the device.
+    device_entry = dev_reg.async_get(client_device_id)
+    assert device_entry is not None
+    assert isinstance(device_entry, dr.DeviceEntry)
     result = await async_remove_config_entry_device(
-        hass, config_entry, client_device_id
+        hass, config_entry, device_entry
     )
     assert result is True
     assert ent_reg.async_get(tracker.entity_id) is None
@@ -458,22 +461,10 @@ async def test_remove_gateway_device_is_refused(
     ]
 
     result = await async_remove_config_entry_device(
-        hass, config_entry, gateway.id
+        hass, config_entry, gateway
     )
     assert result is False
     assert dev_reg.async_get(gateway.id) is not None
-
-
-async def test_remove_unknown_device_is_refused(
-    hass: HomeAssistant, config_entry, mock_client
-) -> None:
-    """Removing a device that does not exist returns False."""
-    await setup_entry(hass, config_entry)
-
-    result = await async_remove_config_entry_device(
-        hass, config_entry, "does-not-exist"
-    )
-    assert result is False
 
 
 async def test_stale_client_device_is_removed_when_it_disappears(
