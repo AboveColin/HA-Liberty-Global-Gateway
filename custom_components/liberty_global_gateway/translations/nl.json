@@ -1,0 +1,246 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Verbind je kabelmodem",
+        "description": "Vul het adres en het beheerderswachtwoord in van je kabelmodem van Liberty Global (Ziggo SmartWifi modem, UPC Connect Box, Virgin Media Hub, Sunrise, Unitymedia: Sagemcom F3896LG/F3897LG/F5685LGB/F5685LGE of Compal CH7465LG). Het wachtwoord staat op de sticker op het modem, tenzij je het hebt gewijzigd.\n\nSluit eerst de webpagina van het modem. Het modem staat maar één sessie tegelijk toe.",
+        "data": {
+          "host": "Adres van het modem",
+          "password": "Beheerderswachtwoord"
+        },
+        "data_description": {
+          "host": "Het IP-adres van het modem (meestal `192.168.178.1` bij Ziggo, `192.168.0.1` bij UPC en Virgin Media).",
+          "password": "Het beheerderswachtwoord van de sticker op het modem, of het wachtwoord dat je zelf hebt ingesteld."
+        }
+      },
+      "discovery_confirm": {
+        "title": "Kabelmodem gevonden",
+        "description": "{name} is gevonden op `{host}`. Vul het beheerderswachtwoord in om het toe te voegen. Het staat op de sticker op het modem, tenzij je het hebt gewijzigd.\n\nSluit eerst de webpagina van het modem. Het modem staat maar één sessie tegelijk toe.",
+        "data": {
+          "password": "Beheerderswachtwoord"
+        },
+        "data_description": {
+          "password": "Het beheerderswachtwoord van de sticker op het modem, of het wachtwoord dat je zelf hebt ingesteld."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Vul het wachtwoord van je modem opnieuw in",
+        "description": "Het beheerderswachtwoord van het modem op `{host}` is geweigerd. Vul het huidige wachtwoord in.",
+        "data": {
+          "password": "Beheerderswachtwoord"
+        },
+        "data_description": {
+          "password": "Het beheerderswachtwoord van de sticker op het modem, of het wachtwoord dat je zelf hebt ingesteld."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Het wachtwoord is geweigerd. Controleer het beheerderswachtwoord op de sticker van het modem en probeer het opnieuw.",
+      "lockout": "Er is te vaak een verkeerd wachtwoord ingevuld. Het modem blokkeert nieuwe pogingen. Wacht een paar minuten en probeer het opnieuw.",
+      "session_busy": "Er is al een andere sessie op het modem. Sluit de webpagina van het modem en probeer het opnieuw.",
+      "cannot_connect": "Het modem is niet bereikbaar op dat adres. Controleer het IP-adres, en of je op hetzelfde netwerk zit.",
+      "unknown": "Er ging iets mis. Probeer het opnieuw."
+    },
+    "abort": {
+      "already_configured": "Dit modem is al ingesteld.",
+      "unknown_entry": "Het modem om opnieuw bij in te loggen is niet gevonden.",
+      "reauth_successful": "Het wachtwoord van het modem is bijgewerkt.",
+      "not_supported": "Dat apparaat is geen kabelmodem van Liberty Global.",
+      "cannot_connect": "Het gevonden modem is niet bereikbaar."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties voor het modem",
+        "description": "Met apparaten volgen leest de integratie bij elke update de lijst met apparaten van het modem (`/network/hosts`). Elk apparaat dat het modem heeft gezien krijgt een tracker. Home Assistant maakt een tracker uitgeschakeld aan als geen andere integratie het apparaat kent. Schakel de trackers die je wilt in via de lijst met entiteiten. Die lijst is het langzaamste onderdeel van het modem. Zet dit uit als een andere integratie al bijhoudt wie er thuis is. De DOCSIS-sensoren en de andere sensoren van het modem blijven dan werken.",
+        "data": {
+          "track_clients": "Apparaten volgen"
+        },
+        "data_description": {
+          "track_clients": "Als dit uitstaat, leest de integratie de lijst met apparaten niet. Er komen geen trackers of apparaten bij, en de bestaande worden verwijderd. De sensor voor verbonden apparaten staat dan op onbekend."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "docsis_status": {
+        "name": "DOCSIS-status"
+      },
+      "uptime": {
+        "name": "Tijd online"
+      },
+      "connected_devices": {
+        "name": "Verbonden apparaten"
+      },
+      "downstream_power_min": {
+        "name": "Downstreamvermogen (min)"
+      },
+      "downstream_snr_min": {
+        "name": "Downstream-SNR (min)"
+      },
+      "downstream_channels": {
+        "name": "Downstreamkanalen"
+      },
+      "upstream_channels": {
+        "name": "Upstreamkanalen"
+      },
+      "corrected_errors": {
+        "name": "Gecorrigeerde fouten"
+      },
+      "uncorrected_errors": {
+        "name": "Niet-gecorrigeerde fouten"
+      },
+      "download_speed": {
+        "name": "Downloadsnelheid abonnement"
+      },
+      "upload_speed": {
+        "name": "Uploadsnelheid abonnement"
+      },
+      "firmware": {
+        "name": "Firmwareversie"
+      },
+      "upstream_power_max": {
+        "name": "Upstreamvermogen (max)"
+      },
+      "t3_timeouts": {
+        "name": "T3-time-outs"
+      },
+      "t4_timeouts": {
+        "name": "T4-time-outs"
+      },
+      "gateway_ip": {
+        "name": "LAN-IP van het modem"
+      },
+      "ipv6_prefix": {
+        "name": "Toegewezen IPv6-prefix"
+      },
+      "wifi_2g_ssid": {
+        "name": "SSID wifi 2,4 GHz"
+      },
+      "wifi_5g_ssid": {
+        "name": "SSID wifi 5 GHz"
+      },
+      "last_event": {
+        "name": "Laatste gebeurtenis"
+      },
+      "wan_ip": {
+        "name": "WAN-IP-adres"
+      },
+      "dns_servers": {
+        "name": "DNS-servers"
+      },
+      "software_update_status": {
+        "name": "Status software-update"
+      },
+      "port_forward_rules": {
+        "name": "Regels voor port forwarding"
+      },
+      "dhcp_reservations": {
+        "name": "DHCP-reserveringen"
+      },
+      "telephony_lines": {
+        "name": "Actieve telefoonlijnen"
+      },
+      "wan_gateway": {
+        "name": "WAN-gateway"
+      },
+      "wan_ipv6": {
+        "name": "WAN-IPv6-adres"
+      },
+      "wan_lease_time": {
+        "name": "Leasetijd WAN"
+      },
+      "dhcp_pool": {
+        "name": "DHCP-adresbereik"
+      },
+      "wifi_2g_channel": {
+        "name": "Kanaal wifi 2,4 GHz"
+      },
+      "wifi_5g_channel": {
+        "name": "Kanaal wifi 5 GHz"
+      },
+      "mac_filters": {
+        "name": "MAC-filterregels"
+      },
+      "port_triggers": {
+        "name": "Regels voor port triggering"
+      },
+      "ip_port_filters": {
+        "name": "IP- en poortfilterregels"
+      }
+    },
+    "binary_sensor": {
+      "modem_operational": {
+        "name": "Modem werkt"
+      },
+      "bridge_mode": {
+        "name": "Bridgemodus"
+      },
+      "wifi_2g": {
+        "name": "Wifi 2,4 GHz"
+      },
+      "wifi_5g": {
+        "name": "Wifi 5 GHz"
+      },
+      "baseline_privacy": {
+        "name": "Baseline privacy (BPI+)"
+      },
+      "registration_complete": {
+        "name": "Registratie voltooid"
+      },
+      "downstream_locked": {
+        "name": "Downstream vergrendeld"
+      },
+      "upnp": {
+        "name": "UPnP"
+      },
+      "dmz": {
+        "name": "DMZ"
+      },
+      "firewall": {
+        "name": "Firewall"
+      },
+      "smart_wifi": {
+        "name": "Smart Wi-Fi (band steering)"
+      },
+      "guest_wifi_2g": {
+        "name": "Gastnetwerk 2,4 GHz"
+      },
+      "guest_wifi_5g": {
+        "name": "Gastnetwerk 5 GHz"
+      },
+      "wps_2g": {
+        "name": "WPS 2,4 GHz"
+      },
+      "wps_5g": {
+        "name": "WPS 5 GHz"
+      },
+      "dslite": {
+        "name": "DS-Lite"
+      },
+      "line_problem": {
+        "name": "Lijnprobleem"
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Modem herstarten"
+      }
+    },
+    "switch": {
+      "upnp_switch": {
+        "name": "UPnP"
+      },
+      "led_auto": {
+        "name": "Automatische ledhelderheid"
+      }
+    },
+    "number": {
+      "led_brightness": {
+        "name": "Ledhelderheid"
+      }
+    }
+  }
+}
