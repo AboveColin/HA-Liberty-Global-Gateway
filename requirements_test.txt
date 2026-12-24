@@ -2,3 +2,7 @@
 # homeassistant release.
 pytest-homeassistant-custom-component==0.13.375
 liberty-global-gateway==2.0.1
+
+# habluetooth 10 removed recover_adapter, which pytest-homeassistant-custom-component
+# 0.13.375 patches in a fixture that every test uses.
+habluetooth==9.0.0; python_version >= "3.14"
