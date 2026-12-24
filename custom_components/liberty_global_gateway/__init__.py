@@ -42,6 +42,8 @@ from .const import (
     DOMAIN,
 )
 
+from .line_quality import LineQuality
+
 PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
@@ -89,6 +91,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         self._stale_cycles = 0
         self._stale_host_cycles = 0
         self._boot_time: datetime | None = None
+        self._line_quality = LineQuality()
         # Operator branding (skin + product name). Static for the life of a
         # firmware, so it is read once and reused for the device registry name.
         self.localization = None
@@ -217,6 +220,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Error communicating with the gateway: {err}") from err
 
         self._stale_cycles = 0
+        signal = _signal_stats(downstream, upstream)
         return {
             "system": system,
             "modem_mode": modem_mode,
@@ -249,7 +253,8 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             "mac_filters": mac_filters or [],
             "port_triggers": port_triggers or [],
             "ip_port_filters": ip_port_filters or [],
-            "signal": _signal_stats(downstream, upstream),
+            "signal": signal,
+            "line_problems": self._line_quality.problems(signal, dt_util.utcnow()),
             "plan": _plan_rates(service_flows),
         }
 
