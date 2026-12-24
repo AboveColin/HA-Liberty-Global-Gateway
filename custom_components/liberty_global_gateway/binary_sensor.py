@@ -44,6 +44,13 @@ BINARY_SENSORS: tuple[GatewayBinaryDescription, ...] = (
         value_fn=lambda d: getattr(d.get("cable"), "operational", None),
     ),
     GatewayBinaryDescription(
+        key="line_problem",
+        translation_key="line_problem",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda d: bool(d["line_problems"]) if "line_problems" in d else None,
+        attr_fn=lambda d: {"problems": d.get("line_problems") or []},
+    ),
+    GatewayBinaryDescription(
         key="bridge_mode",
         translation_key="bridge_mode",
         icon="mdi:bridge",

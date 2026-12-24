@@ -63,6 +63,11 @@ A single gateway device, named after your operator's own branding, with:
 - MAC filter, port trigger and IP/port filter rule counts
 
 **Binary sensors**
+- Line problem: on when the signal is outside the DOCSIS limits, or when the
+  gateway counts many new errors within an hour. The `problems` attribute says
+  which: `downstream_power_low`, `downstream_power_high`, `downstream_snr_low`,
+  `upstream_power_high`, `t3_timeouts`, `t4_timeouts` or `uncorrected_errors`.
+  When it stays on, call your provider with the values of those sensors
 - Modem operational (connectivity)
 - Registration complete and Downstream locked
 - Baseline privacy (BPI+)
