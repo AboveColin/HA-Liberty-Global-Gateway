@@ -141,7 +141,12 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
                 downstream = await self.client.get_downstream_channels()
                 upstream = await self.client.get_upstream_channels()
                 service_flows = await self.client.get_service_flows()
-                wifi_states = await self.client.get_wifi_states()
+                # In bridge mode the gateway answers the Wi-Fi and client reads
+                # with the same 503 as an occupied session slot (#10).
+                in_bridge_mode = modem_mode.bridge_mode is True
+                wifi_states = (
+                    {} if in_bridge_mode else await self.client.get_wifi_states()
+                )
                 # Supplementary reads — best effort, so firmware that lacks any of
                 # them never breaks the whole poll.
                 lan = await self._safe(self.client.get_lan_info())
@@ -177,7 +182,9 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
                     self.client.get_ip_port_filters(), default=[])
                 # Last in the burst: it is the slowest read and may run into its
                 # 60 s timeout, and by then everything else is already in hand.
-                hosts, hosts_available = await self._read_hosts()
+                hosts, hosts_available = (
+                    ([], False) if in_bridge_mode else await self._read_hosts()
+                )
         except GatewayLockoutError as err:
             # A lockout is a few-minute cooldown that clears by itself, and the
             # stored password is still correct. Raising ConfigEntryAuthFailed here

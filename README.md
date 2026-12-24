@@ -90,6 +90,12 @@ A single gateway device, named after your operator's own branding, with:
 **Button**
 - Reboot gateway. This drops the WAN for a minute or two, so it is deliberate.
 
+## Bridge mode
+
+A gateway in bridge mode has no Wi-Fi and no client list. The integration then
+skips those reads: the DOCSIS sensors and the reboot button work, the Wi-Fi and
+connected-devices entities are unknown, and there are no device trackers.
+
 ## How it handles the single-session gateway
 
 The gateway allows **exactly one authenticated session**. This integration logs
