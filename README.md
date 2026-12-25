@@ -63,6 +63,11 @@ A single gateway device, named after your operator's own branding, with:
 - MAC filter, port trigger and IP/port filter rule counts
 
 **Binary sensors**
+- Line problem: on when the signal is outside the DOCSIS limits, or when the
+  gateway counts many new errors within an hour. The `problems` attribute says
+  which: `downstream_power_low`, `downstream_power_high`, `downstream_snr_low`,
+  `upstream_power_high`, `t3_timeouts`, `t4_timeouts` or `uncorrected_errors`.
+  When it stays on, call your provider with the values of those sensors
 - Modem operational (connectivity)
 - Registration complete and Downstream locked
 - Baseline privacy (BPI+)
@@ -89,6 +94,12 @@ A single gateway device, named after your operator's own branding, with:
 
 **Button**
 - Reboot gateway. This drops the WAN for a minute or two, so it is deliberate.
+
+## Bridge mode
+
+A gateway in bridge mode has no Wi-Fi and no client list. The integration then
+skips those reads: the DOCSIS sensors and the reboot button work, the Wi-Fi and
+connected-devices entities are unknown, and there are no device trackers.
 
 ## How it handles the single-session gateway
 
