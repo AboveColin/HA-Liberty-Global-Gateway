@@ -21,6 +21,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import GatewayDataUpdateCoordinator
+from .const import DOMAIN
 from .entity import GatewayEntity
 
 
@@ -456,9 +457,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the gateway sensors from a config entry."""
-    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
-        "coordinator"
-    ]
+    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
+        config_entry.entry_id
+    ]["coordinator"]
     async_add_entities(
         GatewaySensor(coordinator, config_entry.entry_id, description)
         for description in SENSORS

@@ -16,6 +16,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import GatewayDataUpdateCoordinator
+from .const import DOMAIN
 from .entity import GatewayEntity
 
 
@@ -41,6 +42,13 @@ BINARY_SENSORS: tuple[GatewayBinaryDescription, ...] = (
         translation_key="modem_operational",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         value_fn=lambda d: getattr(d.get("cable"), "operational", None),
+    ),
+    GatewayBinaryDescription(
+        key="line_problem",
+        translation_key="line_problem",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda d: bool(d["line_problems"]) if "line_problems" in d else None,
+        attr_fn=lambda d: {"problems": d.get("line_problems") or []},
     ),
     GatewayBinaryDescription(
         key="bridge_mode",
@@ -159,9 +167,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the gateway binary sensors from a config entry."""
-    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
-        "coordinator"
-    ]
+    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
+        config_entry.entry_id
+    ]["coordinator"]
     async_add_entities(
         GatewayBinarySensor(coordinator, config_entry.entry_id, description)
         for description in BINARY_SENSORS

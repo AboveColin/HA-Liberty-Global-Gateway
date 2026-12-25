@@ -219,6 +219,9 @@
       },
       "dslite": {
         "name": "DS-Lite"
+      },
+      "line_problem": {
+        "name": "Line problem"
       }
     },
     "button": {

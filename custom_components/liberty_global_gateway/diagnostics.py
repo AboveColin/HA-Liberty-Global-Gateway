@@ -11,6 +11,8 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .const import DOMAIN
+
 # Event-log messages are free text that can embed MAC addresses
 # (e.g. "CM-MAC=aa:bb:cc:dd:ee:ff"); scrub them before diagnostics leave the box.
 _MAC_RE = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
@@ -77,11 +79,12 @@ async def async_get_config_entry_diagnostics(
         },
     }
 
-    if config_entry.runtime_data is None:
+    entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id)
+    if entry_data is None:
         data["error"] = "Integration not initialized"
         return data
 
-    coordinator = config_entry.runtime_data.get("coordinator")
+    coordinator = entry_data.get("coordinator")
     if coordinator:
         info: dict[str, Any] = {
             "last_update_success": coordinator.last_update_success,

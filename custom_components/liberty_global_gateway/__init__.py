@@ -42,6 +42,8 @@ from .const import (
     DOMAIN,
 )
 
+from .line_quality import LineQuality
+
 PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
@@ -91,12 +93,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         self._stale_cycles = 0
         self._stale_host_cycles = 0
         self._boot_time: datetime | None = None
-        # MACs the gateway reported on the previous successful poll. Starts
-        # empty so the first refresh never removes a device that disappeared
-        # while Home Assistant was stopped; that case is handled by comparing
-        # with the device registry on the first poll.
-        self._previous_host_macs: set[str] = set()
-        self._hosts_initialized = False
+        self._line_quality = LineQuality()
         # Operator branding (skin + product name). Static for the life of a
         # firmware, so it is read once and reused for the device registry name.
         self.localization = None
@@ -149,7 +146,12 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
                 downstream = await self.client.get_downstream_channels()
                 upstream = await self.client.get_upstream_channels()
                 service_flows = await self.client.get_service_flows()
-                wifi_states = await self.client.get_wifi_states()
+                # In bridge mode the gateway answers the Wi-Fi and client reads
+                # with the same 503 as an occupied session slot (#10).
+                in_bridge_mode = modem_mode.bridge_mode is True
+                wifi_states = (
+                    {} if in_bridge_mode else await self.client.get_wifi_states()
+                )
                 # Supplementary reads — best effort, so firmware that lacks any of
                 # them never breaks the whole poll.
                 lan = await self._safe(self.client.get_lan_info())
@@ -185,7 +187,9 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
                     self.client.get_ip_port_filters(), default=[])
                 # Last in the burst: it is the slowest read and may run into its
                 # 60 s timeout, and by then everything else is already in hand.
-                hosts, hosts_available = await self._read_hosts()
+                hosts, hosts_available = (
+                    ([], False) if in_bridge_mode else await self._read_hosts()
+                )
         except GatewayLockoutError as err:
             # A lockout is a few-minute cooldown that clears by itself, and the
             # stored password is still correct. Raising ConfigEntryAuthFailed here
@@ -218,10 +222,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Error communicating with the gateway: {err}") from err
 
         self._stale_cycles = 0
-        if hosts_available:
-            # Drop client devices the gateway no longer reports so the device
-            # registry does not keep orphaned clients around forever.
-            self._async_remove_stale_client_devices(hosts)
+        signal = _signal_stats(downstream, upstream)
         return {
             "system": system,
             "modem_mode": modem_mode,
@@ -254,7 +255,8 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             "mac_filters": mac_filters or [],
             "port_triggers": port_triggers or [],
             "ip_port_filters": ip_port_filters or [],
-            "signal": _signal_stats(downstream, upstream),
+            "signal": signal,
+            "line_problems": self._line_quality.problems(signal, dt_util.utcnow()),
             "plan": _plan_rates(service_flows),
         }
 
@@ -327,95 +329,6 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         except GatewayError as err:
             _LOGGER.debug("optional gateway read failed: %s", err)
             return default
-
-    def _async_remove_stale_client_devices(self, hosts: list) -> None:
-        """Remove client devices the gateway no longer reports.
-
-        Compares the hosts from this poll with the hosts from the previous
-        successful poll and removes the devices for the MACs that disappeared.
-        On the first poll (or after a restart, when the coordinator is new)
-        the client devices registered in the device registry are compared with
-        the current host table, so clients that vanished while Home Assistant
-        was stopped are cleaned up too.
-        """
-        current_macs = {
-            format_mac(host.mac_address)
-            for host in hosts
-            if host.mac_address
-        }
-        if self._hosts_initialized:
-            gone = self._previous_host_macs - current_macs
-        else:
-            dev_reg = dr.async_get(self.hass)
-            registered = {
-                identifier[1]
-                for device in dr.async_entries_for_config_entry(
-                    dev_reg, self.config_entry.entry_id
-                )
-                if (DOMAIN, self.config_entry.entry_id)
-                not in device.identifiers
-                for identifier in device.identifiers
-                if identifier[0] == DOMAIN
-            }
-            gone = registered - current_macs
-            self._hosts_initialized = True
-        if not gone:
-            self._previous_host_macs = current_macs
-            return
-        self._async_remove_devices_by_mac(gone)
-        self._previous_host_macs = current_macs
-
-    def _async_remove_devices_by_mac(self, macs: set[str]) -> None:
-        """Remove the client devices for ``macs`` if they belong to this entry.
-
-        A device solely owned by this entry is removed entirely. A device
-        shared with another integration only has this entry's reference dropped
-        so the other integration's entities are not disturbed.
-        """
-        dev_reg = dr.async_get(self.hass)
-        ent_reg = er.async_get(self.hass)
-        for mac in macs:
-            device = dev_reg.async_get_device_by_identifier(
-                (DOMAIN, mac), self.config_entry.entry_id
-            )
-            if device is None:
-                _LOGGER.debug("No device found for MAC %s", mac)
-                continue
-            if (DOMAIN, self.config_entry.entry_id) in device.identifiers:
-                # The gateway device itself must never be removed here.
-                _LOGGER.debug(
-                    "Skipping removal of gateway device %s", device.id
-                )
-                continue
-            removed_entities: list[str] = []
-            for entity_entry in er.async_entries_for_device(ent_reg, device.id):
-                if entity_entry.config_entry_id == self.config_entry.entry_id:
-                    ent_reg.async_remove(entity_entry.entity_id)
-                    removed_entities.append(entity_entry.entity_id)
-            if removed_entities:
-                _LOGGER.debug(
-                    "Removed entity registry entries %s for device %s (MAC %s)",
-                    removed_entities,
-                    device.id,
-                    mac,
-                )
-            if getattr(device, "config_entry_id", None) is not None:
-                dev_reg.async_remove_device(device.id)
-                _LOGGER.debug(
-                    "Removed device %s (MAC %s) owned by config entry",
-                    device.id,
-                    mac,
-                )
-            else:
-                dev_reg.async_update_device(
-                    device.id, remove_config_entry_id=self.config_entry.entry_id
-                )
-                _LOGGER.debug(
-                    "Updated device %s (MAC %s) - removed config entry reference",
-                    device.id,
-                    mac,
-                )
-
 
 def _is_sc_qam(channel) -> bool:
     """Return True for SC-QAM downstream channels (not OFDM)."""
@@ -685,8 +598,6 @@ def _async_remove_client_tracking(hass: HomeAssistant, entry: ConfigEntry) -> No
             )
 
 
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a Liberty Global cable gateway from a config entry."""
     track_clients = _track_clients(entry)
@@ -711,7 +622,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady(str(err)) from err
 
     platforms = _platforms(entry)
-    entry.runtime_data = {
+    hass.data.setdefault(DOMAIN, {})
+    hass.data[DOMAIN][entry.entry_id] = {
         "client": client,
         "coordinator": coordinator,
         # Unload must undo exactly what was set up. The options may already
@@ -730,17 +642,18 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     The listener also fires for other entry updates, such as the new password
     of a re-authentication, which reloads the entry by itself.
     """
-    coordinator = entry.runtime_data["coordinator"]
+    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     if coordinator.track_clients != _track_clients(entry):
         await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    platforms = entry.runtime_data["platforms"]
+    entry_data = hass.data[DOMAIN][entry.entry_id]
+    platforms = entry_data["platforms"]
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, platforms):
-        await entry.runtime_data["client"].close()
-        entry.runtime_data = None
+        await entry_data["client"].close()
+        hass.data[DOMAIN].pop(entry.entry_id)
     return unload_ok
 
 
@@ -765,6 +678,40 @@ async def async_remove_config_entry_device(
             "Removal of %s refused: this is the gateway device (%s)",
             device_entry.id,
             device_entry.identifiers,
+        )
+        return False
+
+    # Never remove a client device that is still connected, or when the host
+    # list is not current enough to trust (hosts_available is False).
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    data = coordinator.data or {}
+    if not data.get("hosts_available"):
+        _LOGGER.info(
+            "Removal of %s refused: the client list is not current enough to confirm the device is gone",
+            device_entry.id,
+        )
+        return False
+
+    device_macs = set()
+    for connection_type, value in device_entry.connections:
+        if connection_type == dr.CONNECTION_NETWORK_MAC:
+            device_macs.add(format_mac(value))
+    for domain, value in device_entry.identifiers:
+        if domain == DOMAIN:
+            device_macs.add(format_mac(value))
+
+    still_connected = set()
+    for host in data.get("hosts") or []:
+        if not host.mac_address:
+            continue
+        mac = format_mac(host.mac_address)
+        if mac in device_macs and host.connected:
+            still_connected.add(mac)
+    if still_connected:
+        _LOGGER.info(
+            "Removal of %s refused: MAC %s is still connected to the gateway",
+            device_entry.id,
+            ", ".join(sorted(still_connected)),
         )
         return False
 

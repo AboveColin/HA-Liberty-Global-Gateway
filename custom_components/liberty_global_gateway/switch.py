@@ -18,6 +18,7 @@ from liberty_global_gateway import LibertyGatewayClient
 from liberty_global_gateway.exceptions import GatewayError
 
 from . import GatewayDataUpdateCoordinator
+from .const import DOMAIN
 from .entity import GatewayEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,9 +59,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the switches from a config entry."""
-    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
-        "coordinator"
-    ]
+    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
+        config_entry.entry_id
+    ]["coordinator"]
     async_add_entities(
         GatewaySwitch(coordinator, config_entry.entry_id, description)
         for description in SWITCHES

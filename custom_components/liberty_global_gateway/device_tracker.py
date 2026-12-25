@@ -33,9 +33,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up device trackers, adding new ones as hosts appear."""
-    coordinator: GatewayDataUpdateCoordinator = config_entry.runtime_data[
-        "coordinator"
-    ]
+    coordinator: GatewayDataUpdateCoordinator = hass.data[DOMAIN][
+        config_entry.entry_id
+    ]["coordinator"]
     tracked: set[str] = set()
 
     @callback
@@ -133,10 +133,21 @@ class GatewayDeviceTracker(
         Links the tracker to a device registry entry keyed by the MAC address,
         so orphaned client devices can be removed from Settings → Devices via
         ``async_remove_config_entry_device``.
+
+        Newly discovered devices get the hostname (or the MAC address as a
+        fallback) as their name so the device is identifiable in Settings
+        → Devices even before the user renames it.
         """
+        host = self._host
+        name = (
+            host.hostname
+            if host and host.hostname
+            else (host.name if host else self._mac)
+        )
         return DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, self._mac)},
             identifiers={(DOMAIN, self._mac)},
+            name=name,
         )
 
     @property

@@ -29,9 +29,10 @@ async def async_check_gateway_health(hass: HomeAssistant) -> dict[str, Any]:
     healthy = 0
     total = len(entries)
     for entry in entries:
-        if entry.runtime_data is None:
+        entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if entry_data is None:
             continue
-        coordinator = entry.runtime_data.get("coordinator")
+        coordinator = entry_data.get("coordinator")
         if coordinator and coordinator.last_update_success:
             healthy += 1
 
