@@ -14,8 +14,13 @@ from __future__ import annotations
 
 from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.device_registry import (
+    CONNECTION_NETWORK_MAC,
+    DeviceInfo,
+    format_mac,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -121,6 +126,20 @@ class GatewayDeviceTracker(
     def mac_address(self) -> str:
         """Return the device's MAC address."""
         return self._mac
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        """Return the device of this client, with the name of the tracker.
+
+        Before 2026.11 Home Assistant links the tracker itself, and only for a
+        client that another integration knows. Device info would enable the
+        tracker of every client there.
+        """
+        if (MAJOR_VERSION, MINOR_VERSION) < (2026, 11):
+            return None
+        return DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, self._mac)}, name=self.name
+        )
 
     @property
     def hostname(self) -> str | None:

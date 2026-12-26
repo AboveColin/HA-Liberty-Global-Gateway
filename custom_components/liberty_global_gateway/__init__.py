@@ -71,6 +71,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         client: LibertyGatewayClient,
         track_clients: bool = DEFAULT_TRACK_CLIENTS,
     ) -> None:
@@ -81,6 +82,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
             name=DOMAIN,
             update_interval=SCAN_INTERVAL,
         )
+        self.config_entry = config_entry
         self.client = client
         # With client tracking off, /network/hosts is never requested.
         self.track_clients = track_clients
@@ -327,7 +329,6 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         except GatewayError as err:
             _LOGGER.debug("optional gateway read failed: %s", err)
             return default
-
 
 def _is_sc_qam(channel) -> bool:
     """Return True for SC-QAM downstream channels (not OFDM)."""
@@ -612,7 +613,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         session=session,
     )
 
-    coordinator = GatewayDataUpdateCoordinator(hass, client, track_clients)
+    coordinator = GatewayDataUpdateCoordinator(hass, entry, client, track_clients)
     try:
         await coordinator.async_config_entry_first_refresh()
     except ConfigEntryAuthFailed:
@@ -648,9 +649,35 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    platforms = hass.data[DOMAIN][entry.entry_id]["platforms"]
+    entry_data = hass.data[DOMAIN][entry.entry_id]
+    platforms = entry_data["platforms"]
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, platforms):
-        domain_data = hass.data[DOMAIN].pop(entry.entry_id, None)
-        if domain_data:
-            await domain_data["client"].close()
+        await entry_data["client"].close()
+        hass.data[DOMAIN].pop(entry.entry_id)
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    device_entry: dr.DeviceEntry,
+) -> bool:
+    """Let the user delete a client that is not connected.
+
+    The gateway stays. A client also stays while the client list is not
+    current, because then it is unknown whether the client is connected.
+    """
+    if (DOMAIN, config_entry.entry_id) in device_entry.identifiers:
+        return False
+
+    entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id)
+    data = entry_data["coordinator"].data if entry_data else None
+    if not data or not data.get("hosts_available"):
+        return False
+
+    connected = {
+        (dr.CONNECTION_NETWORK_MAC, format_mac(host.mac_address))
+        for host in data.get("hosts") or []
+        if host.mac_address and host.connected
+    }
+    return connected.isdisjoint(device_entry.connections)

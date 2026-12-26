@@ -9,10 +9,13 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.liberty_global_gateway import (
+    async_remove_config_entry_device,
+)
 from custom_components.liberty_global_gateway.const import DOMAIN
 
 from .conftest import make_host
-from .helpers import known_device, sensor_state, setup_entry, tracker_entries
+from .helpers import known_device, refresh, sensor_state, setup_entry, tracker_entries
 
 MAC = "aa:bb:cc:dd:ee:01"
 MAC_UPPER = "AA:BB:CC:DD:EE:01"
@@ -411,3 +414,109 @@ async def test_a_refused_setting_does_not_drop_the_others(
     assert tracker.labels == {"family"}
     assert tracker.icon is None
     assert "Could not copy icon 'mdi:bad'" in caplog.text
+
+
+async def test_remove_client_device(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """A stale client device can be removed from the UI via the registry callback."""
+    known_device(hass, MAC)
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+    assert dev_reg.async_get(client_device_id) is not None
+    assert ent_reg.async_get(tracker.entity_id) is not None
+
+    # The client is gone from the gateway's table, so removal is approved.
+    mock_client.get_hosts.return_value = []
+    await refresh(hass, config_entry)
+
+    device_entry = dev_reg.async_get(client_device_id)
+    assert device_entry is not None
+    assert isinstance(device_entry, dr.DeviceEntry)
+    result = await async_remove_config_entry_device(
+        hass, config_entry, device_entry
+    )
+    assert result is True
+
+    dev_reg.async_remove_device(client_device_id)
+    assert dev_reg.async_get(client_device_id) is None
+
+
+async def test_remove_gateway_device_is_refused(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """The gateway device itself cannot be removed via the callback."""
+    await setup_entry(hass, config_entry)
+
+    dev_reg = dr.async_get(hass)
+    (gateway,) = [
+        d
+        for d in dr.async_entries_for_config_entry(dev_reg, config_entry.entry_id)
+        if (DOMAIN, config_entry.entry_id) in d.identifiers
+    ]
+
+    result = await async_remove_config_entry_device(
+        hass, config_entry, gateway
+    )
+    assert result is False
+    assert dev_reg.async_get(gateway.id) is not None
+
+
+async def test_remove_client_device_refused_when_mac_still_present(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """Removal of a client device is refused while its MAC is still reported."""
+    known_device(hass, MAC)
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+    assert dev_reg.async_get(client_device_id) is not None
+    assert ent_reg.async_get(tracker.entity_id) is not None
+
+    # The gateway still reports this MAC, so removal is refused.
+    device_entry = dev_reg.async_get(client_device_id)
+    assert device_entry is not None
+    assert isinstance(device_entry, dr.DeviceEntry)
+    result = await async_remove_config_entry_device(
+        hass, config_entry, device_entry
+    )
+    assert result is False
+    # Nothing was cleaned up: the entity registry entry is still there.
+    assert ent_reg.async_get(tracker.entity_id) is not None
+
+
+async def test_remove_client_device_refused_when_hosts_unavailable(
+    hass: HomeAssistant, config_entry, mock_client
+) -> None:
+    """Removal is refused when the client list is too stale to trust."""
+    known_device(hass, MAC)
+    mock_client.get_hosts.return_value = [make_host(MAC)]
+    await setup_entry(hass, config_entry)
+
+    (tracker,) = tracker_entries(hass, config_entry)
+    dev_reg = dr.async_get(hass)
+    client_device_id = tracker.device_id
+    assert client_device_id is not None
+
+    # Mark the client list as not current, so we cannot confirm the device is gone.
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    data = coordinator.data or {}
+    data["hosts_available"] = False
+
+    device_entry = dev_reg.async_get(client_device_id)
+    assert device_entry is not None
+    result = await async_remove_config_entry_device(
+        hass, config_entry, device_entry
+    )
+    assert result is False
