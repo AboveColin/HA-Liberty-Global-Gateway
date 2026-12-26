@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import (
     CONNECTION_NETWORK_MAC,
@@ -127,27 +128,17 @@ class GatewayDeviceTracker(
         return self._mac
 
     @property
-    def device_info(self) -> DeviceInfo:
-        """Return device info for the tracked device.
+    def device_info(self) -> DeviceInfo | None:
+        """Return the device of this client, with the name of the tracker.
 
-        Links the tracker to a device registry entry keyed by the MAC address,
-        so orphaned client devices can be removed from Settings → Devices via
-        ``async_remove_config_entry_device``.
-
-        Newly discovered devices get the hostname (or the MAC address as a
-        fallback) as their name so the device is identifiable in Settings
-        → Devices even before the user renames it.
+        Before 2026.11 Home Assistant links the tracker itself, and only for a
+        client that another integration knows. Device info would enable the
+        tracker of every client there.
         """
-        host = self._host
-        name = (
-            host.hostname
-            if host and host.hostname
-            else (host.name if host else self._mac)
-        )
+        if (MAJOR_VERSION, MINOR_VERSION) < (2026, 11):
+            return None
         return DeviceInfo(
-            connections={(CONNECTION_NETWORK_MAC, self._mac)},
-            identifiers={(DOMAIN, self._mac)},
-            name=name,
+            connections={(CONNECTION_NETWORK_MAC, self._mac)}, name=self.name
         )
 
     @property

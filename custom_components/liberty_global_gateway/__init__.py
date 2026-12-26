@@ -662,78 +662,22 @@ async def async_remove_config_entry_device(
     config_entry: ConfigEntry,
     device_entry: dr.DeviceEntry,
 ) -> bool:
-    """Remove a config entry from a device.
+    """Let the user delete a client that is not connected.
 
-    Allows users to delete orphaned client devices from Settings → Devices
-    when a tracked device is no longer present in the gateway's DHCP table.
-    The gateway device itself cannot be removed this way.
-
-    Home Assistant core passes the device entry object and has already
-    verified it exists; this hook only approves or rejects the removal and
-    cleans up this integration's entity registry entries.
+    The gateway stays. A client also stays while the client list is not
+    current, because then it is unknown whether the client is connected.
     """
-    # Never remove the gateway device itself.
     if (DOMAIN, config_entry.entry_id) in device_entry.identifiers:
-        _LOGGER.info(
-            "Removal of %s refused: this is the gateway device (%s)",
-            device_entry.id,
-            device_entry.identifiers,
-        )
         return False
 
-    # Never remove a client device that is still connected, or when the host
-    # list is not current enough to trust (hosts_available is False).
-    coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
-    data = coordinator.data or {}
-    if not data.get("hosts_available"):
-        _LOGGER.info(
-            "Removal of %s refused: the client list is not current enough to confirm the device is gone",
-            device_entry.id,
-        )
+    entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id)
+    data = entry_data["coordinator"].data if entry_data else None
+    if not data or not data.get("hosts_available"):
         return False
 
-    device_macs = set()
-    for connection_type, value in device_entry.connections:
-        if connection_type == dr.CONNECTION_NETWORK_MAC:
-            device_macs.add(format_mac(value))
-    for domain, value in device_entry.identifiers:
-        if domain == DOMAIN:
-            device_macs.add(format_mac(value))
-
-    still_connected = set()
-    for host in data.get("hosts") or []:
-        if not host.mac_address:
-            continue
-        mac = format_mac(host.mac_address)
-        if mac in device_macs and host.connected:
-            still_connected.add(mac)
-    if still_connected:
-        _LOGGER.info(
-            "Removal of %s refused: MAC %s is still connected to the gateway",
-            device_entry.id,
-            ", ".join(sorted(still_connected)),
-        )
-        return False
-
-    # Remove our entity registry entries for entities on this device so
-    # Home Assistant can remove the device without leftover entities.
-    ent_reg = er.async_get(hass)
-    removed: list[str] = []
-    for entity_entry in er.async_entries_for_device(ent_reg, device_entry.id):
-        if entity_entry.config_entry_id == config_entry.entry_id:
-            ent_reg.async_remove(entity_entry.entity_id)
-            removed.append(entity_entry.entity_id)
-
-    if removed:
-        _LOGGER.debug(
-            "Removed entity registry entries %s for device %s",
-            removed,
-            device_entry.id,
-        )
-
-    _LOGGER.debug(
-        "Approved removal of device %s (config entry %s)",
-        device_entry.id,
-        config_entry.entry_id,
-    )
-    return True
+    connected = {
+        (dr.CONNECTION_NETWORK_MAC, format_mac(host.mac_address))
+        for host in data.get("hosts") or []
+        if host.mac_address and host.connected
+    }
+    return connected.isdisjoint(device_entry.connections)

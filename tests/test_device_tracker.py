@@ -443,7 +443,6 @@ async def test_remove_client_device(
         hass, config_entry, device_entry
     )
     assert result is True
-    assert ent_reg.async_get(tracker.entity_id) is None
 
     dev_reg.async_remove_device(client_device_id)
     assert dev_reg.async_get(client_device_id) is None

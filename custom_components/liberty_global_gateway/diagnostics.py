@@ -79,12 +79,11 @@ async def async_get_config_entry_diagnostics(
         },
     }
 
-    entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id)
-    if entry_data is None:
+    if config_entry.entry_id not in hass.data.get(DOMAIN, {}):
         data["error"] = "Integration not initialized"
         return data
 
-    coordinator = entry_data.get("coordinator")
+    coordinator = hass.data[DOMAIN][config_entry.entry_id].get("coordinator")
     if coordinator:
         info: dict[str, Any] = {
             "last_update_success": coordinator.last_update_success,
