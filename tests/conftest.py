@@ -15,6 +15,9 @@ from custom_components.liberty_global_gateway.const import (
     CONF_PASSWORD,
     DOMAIN,
 )
+from custom_components.liberty_global_gateway.device_tracker import (
+    GatewayDeviceTracker,
+)
 
 # Reads the coordinator wraps in _safe(). The fake client fails them all, which
 # is what a firmware without those endpoints does, so the payload falls back to
@@ -149,3 +152,12 @@ def config_entry() -> MockConfigEntry:
         data={CONF_HOST: "192.168.178.1", CONF_PASSWORD: "secret"},
         unique_id="192.168.178.1",
     )
+
+
+@pytest.fixture
+def enabled_trackers() -> Generator[None]:
+    """Enable every client tracker. Since 2026.11 they all start disabled."""
+    with patch.object(
+        GatewayDeviceTracker, "entity_registry_enabled_default", True
+    ):
+        yield

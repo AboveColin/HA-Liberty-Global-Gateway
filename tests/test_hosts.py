@@ -36,7 +36,10 @@ async def test_hosts_timeout_on_first_refresh_still_sets_up(
 
 
 async def test_hosts_failures_keep_docsis_available(
-    hass: HomeAssistant, config_entry, mock_client
+    hass: HomeAssistant,
+    enabled_trackers: None,
+    config_entry,
+    mock_client,
 ) -> None:
     """Repeated hosts failures make the trackers unavailable, not the sensors."""
     known_device(hass, MAC)

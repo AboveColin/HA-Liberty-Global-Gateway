@@ -79,10 +79,10 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=DOMAIN,
             update_interval=SCAN_INTERVAL,
         )
-        self.config_entry = config_entry
         self.client = client
         # With client tracking off, /network/hosts is never requested.
         self.track_clients = track_clients
@@ -329,6 +329,7 @@ class GatewayDataUpdateCoordinator(DataUpdateCoordinator):
         except GatewayError as err:
             _LOGGER.debug("optional gateway read failed: %s", err)
             return default
+
 
 def _is_sc_qam(channel) -> bool:
     """Return True for SC-QAM downstream channels (not OFDM)."""

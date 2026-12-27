@@ -22,7 +22,10 @@ MAC_UPPER = "AA:BB:CC:DD:EE:01"
 
 
 async def test_case_variants_make_one_tracker(
-    hass: HomeAssistant, config_entry, mock_client
+    hass: HomeAssistant,
+    enabled_trackers: None,
+    config_entry,
+    mock_client,
 ) -> None:
     """One MAC in two letter cases is one tracker, and counts once."""
     known_device(hass, MAC)
