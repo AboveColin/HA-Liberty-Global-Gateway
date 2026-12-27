@@ -80,10 +80,14 @@ A single gateway device, named after your operator's own branding, with:
 - One per device seen in the gateway's DHCP/association table, for presence
   detection (with IP, hostname, device type, interface, Wi-Fi band, RSSI, link
   speed, IPv6 and DHCP lease time as attributes).
-- Like FRITZ!Box and UniFi, these trackers are disabled by default. Home
-  Assistant enables the tracker for a device it already knows, meaning one whose
-  MAC matches an existing device. Enable the others you want under
-  **Settings**, **Devices & services**, **Entities**.
+- Like FRITZ!Box and UniFi, these trackers are disabled by default. Enable the
+  ones you want under **Settings**, **Devices & services**, **Entities**. Before
+  Home Assistant 2026.11, the tracker of a device that another integration
+  already knows is enabled by itself.
+- You can delete a device that is not connected anymore on its device page. The
+  integration refuses this for a device that is connected, and while the client list
+  is not current. A deleted device comes back after a reload if the gateway still
+  lists it.
 - Turn the **Track clients** option off to skip the client list entirely. See
   [Options](#options).
 
