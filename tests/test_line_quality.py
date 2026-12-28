@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -22,7 +22,7 @@ HEALTHY = {
     "t4_timeouts": 5,
     "uncorrected_errors": 50_000,
 }
-START = datetime(2026, 12, 24, tzinfo=timezone.utc)
+START = datetime(2026, 12, 24, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
